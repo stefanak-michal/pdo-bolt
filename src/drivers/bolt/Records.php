@@ -2,6 +2,7 @@
 
 namespace pdo_bolt\drivers\bolt;
 
+use Bolt\enum\Signature;
 use Bolt\error\BoltException;
 use Bolt\protocol\Response;
 use Iterator;
@@ -75,11 +76,11 @@ class Records implements Iterator
     private function getAs(int $mode, mixed ...$args): mixed
     {
         if ($mode === PDO::FETCH_ASSOC) {
-            return array_combine($this->columns, $this->cache[$this->key]->getContent());
+            return array_combine($this->columns, $this->cache[$this->key]->content);
         } elseif ($mode === PDO::FETCH_BOTH) {
-            return $this->cache[$this->key]->getContent() + array_combine($this->columns, $this->cache[$this->key]->getContent());
+            return $this->cache[$this->key]->content + array_combine($this->columns, $this->cache[$this->key]->content);
         } elseif ($mode === PDO::FETCH_BOUND) {
-            foreach ($this->cache[$this->key]->getContent() as $i => $value) {
+            foreach ($this->cache[$this->key]->content as $i => $value) {
                 if (array_key_exists($i + 1, $this->boundColumns)) {
                     $this->boundColumns[$i + 1]['var'] = $value;
                 } elseif (array_key_exists($this->columns[$i], $this->boundColumns)) {
@@ -101,7 +102,7 @@ class Records implements Iterator
         } elseif ($mode === PDO::FETCH_NAMED) {
             $this->driver->handleError(Driver::ERR_FETCH, 'Multiple result columns with the same name are not supported');
         } elseif ($mode === PDO::FETCH_NUM) {
-            return $this->cache[$this->key]->getContent();
+            return $this->cache[$this->key]->content;
         } elseif ($mode === PDO::FETCH_OBJ) {
             if ($this->recordAsObject()) {
                 return $this->recordAsObject;
@@ -109,12 +110,14 @@ class Records implements Iterator
                 $this->driver->handleError(Driver::ERR_FETCH_OBJECT, 'Fetch as object unsuccessful.');
             }
         } elseif ($mode & PDO::FETCH_CLASS) {
+            $classType = (bool)($mode & PDO::FETCH_CLASSTYPE);
             if ($this->recordAsObject(
-                $mode & PDO::FETCH_CLASSTYPE
-                    ? str_replace('\\\\', '\\', $this->cache[$this->key]->getContent()[0])
+                $classType
+                    ? str_replace('\\\\', '\\', $this->cache[$this->key]->content[0])
                     : ($args[0] ?? null),
                 $args[1] ?? [],
-                $mode & PDO::FETCH_PROPS_LATE
+                (bool)($mode & PDO::FETCH_PROPS_LATE),
+                $classType
             )) {
                 return $this->recordAsObject;
             } else {
@@ -137,11 +140,11 @@ class Records implements Iterator
             }
             /** @var Response $response */
             foreach ($this->driver->protocol->getResponses() as $response) {
-                if ($response->getSignature() === $response::SIGNATURE_RECORD) {
+                if ($response->signature === Signature::RECORD) {
                     $this->cache[] = $response;
                 } elseif ($this->driver->checkResponse($response)) {
-                    $this->hasMore = $response->getContent()['has_more'] ?? false;
-                    $this->driver->bookmarks->add($response->getContent()['bookmark'] ?? '');
+                    $this->hasMore = $response->content['has_more'] ?? false;
+                    $this->driver->bookmarks->add($response->content['bookmark'] ?? '');
                 }
             }
             return true;
@@ -155,18 +158,17 @@ class Records implements Iterator
     {
         if (!is_null($this->recordAsObject)) {
             foreach ($this->columns as $i => $column) {
-                $this->recordAsObject->{$column} = $this->cache[$this->key]->getContent()[$i];
+                $this->recordAsObject->{$column} = $this->cache[$this->key]->content[$i];
             }
             return true;
         }
         return false;
     }
 
-    private function recordAsObject(?string $class = null, array $constructorArgs = [], bool $late = false): bool
+    private function recordAsObject(?string $class = null, array $constructorArgs = [], bool $late = false, bool $skipFirstColumn = false): bool
     {
         if (is_null($class)) {
-            $class = new class {
-            };
+            $class = \stdClass::class;
         }
         try {
             $ref = new \ReflectionClass($class);
@@ -176,10 +178,12 @@ class Records implements Iterator
                 $instance = $ref->newInstanceWithoutConstructor();
             }
 
-            $arr = array_combine($this->columns, $this->cache[$this->key]->getContent());
+            $arr = array_combine($this->columns, $this->cache[$this->key]->content);
+            if ($skipFirstColumn) {
+                array_shift($arr);
+            }
             foreach ($ref->getProperties() as $property) {
                 if (array_key_exists($property->getName(), $arr)) {
-                    $property->setAccessible(true);
                     $property->setValue($instance, $arr[$property->getName()]);
                     unset($arr[$property->getName()]);
                 }

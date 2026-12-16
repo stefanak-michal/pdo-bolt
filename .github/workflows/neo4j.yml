@@ -7,17 +7,17 @@ on:
     branches: [ main ]
 
 jobs:
-  neo4j-tests-2204:
-    runs-on: ubuntu-22.04
-    name: "Running Integration tests for PHP ${{ matrix.php-version }} and Neo4j ^5"
+  neo4j-tests:
+    runs-on: ubuntu-latest
+    name: "Running Integration tests for PHP ${{ matrix.php-version }} and Neo4j latest"
     strategy:
       fail-fast: false
       matrix:
-        php-version: ['8.0', '8.1', '8.2']
+        php-version: ['8.3', '8.4', '8.5']
 
     services:
       neo4j:
-        image: neo4j:5
+        image: neo4j:latest
         env:
           NEO4J_AUTH: neo4j/nothing123
         ports:
@@ -28,13 +28,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: mbstring, sockets, pdo
+          extensions: mbstring, sockets, pdo, curl
           coverage: xdebug
           ini-values: max_execution_time=0,pdo.dsn.mybolt="bolt:host=localhost;port=7687;appname=pdo-bolt"
 
@@ -45,5 +45,5 @@ jobs:
         env:
           GDB_USERNAME: neo4j
           GDB_PASSWORD: nothing123
-          BOLT_VERSION: 5
+          BOLT_VERSION: 6.1
         run: vendor/bin/phpunit --configuration phpunit.xml --testsuite PDO,Neo4j
