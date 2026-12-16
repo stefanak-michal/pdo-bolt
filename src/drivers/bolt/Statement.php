@@ -25,9 +25,7 @@ class Statement extends PDOStatement
 
     public function __construct(private Driver $driver, string $query)
     {
-        if (version_compare(phpversion(), '8.1', '>=')) {
-            $this->queryString = $query;
-        }
+        $this->queryString = $query;
         $this->parseQueryString($query);
     }
 
@@ -89,7 +87,7 @@ class Statement extends PDOStatement
         int|string $param,
         mixed      &$var,
         int        $type = PDO::PARAM_STR,
-        int        $maxLength = null,
+        ?int       $maxLength = null,
         mixed      $driverOptions = null
     ): bool
     {
@@ -130,7 +128,7 @@ class Statement extends PDOStatement
                 return false;
             }
             if ($this->driver->checkResponse($response)) {
-                $this->driver->bookmarks->add($response->getContent()['bookmark'] ?? '');
+                $this->driver->bookmarks->add($response->content['bookmark'] ?? '');
                 return true;
             }
         } catch (BoltException $e) {
@@ -217,8 +215,8 @@ class Statement extends PDOStatement
                     ->run($queryString, $parameters, $this->driver->getExtraDictionary())
                     ->getResponse();
                 if ($this->driver->checkResponse($response)) {
-                    $this->columns = $response->getContent()['fields'] ?? [];
-                    $this->qid = $response->getContent()['qid'] ?? -1;
+                    $this->columns = $response->content['fields'] ?? [];
+                    $this->qid = $response->content['qid'] ?? -1;
                     $this->records = new Records($this->driver, $this->columns, $this->boundColumns, $this->qid);
                     return true;
                 }
@@ -253,7 +251,7 @@ class Statement extends PDOStatement
                     $this->driver->handleError(Driver::ERR_PARAMETER, ['message' => 'Parameter of type LOB expected string or resource.', 'code' => $type]);
                     break;
                 }
-                return (new \Bolt\packstream\Bytes($value));
+                return (new \Bolt\packstream\v1\Bytes($value));
             case PDO::PARAM_BOOL:
                 return boolval($value);
 
@@ -281,10 +279,16 @@ class Statement extends PDOStatement
                 $this->driver->handleError(Driver::ERR_PARAMETER, ['message' => 'Bolt structure parameter has to be IStructure instance.', 'code' => $type]);
                 break;
             case \pdo_bolt\PDO::BOLT_PARAM_BYTES:
-                if ($value instanceof \Bolt\packstream\Bytes) {
+                if ($value instanceof \Bolt\packstream\v1\Bytes) {
                     return $value;
                 }
                 $this->driver->handleError(Driver::ERR_PARAMETER, ['message' => 'Bolt bytes parameter has to be Bytes instance.', 'code' => $type]);
+                break;
+            case \pdo_bolt\PDO::BOLT_PARAM_UUID:
+                if ($value instanceof \Bolt\packstream\v1_1\Uuid) {
+                    return $value;
+                }
+                $this->driver->handleError(Driver::ERR_PARAMETER, ['message' => 'Bolt uuid parameter has to be Uuid instance.', 'code' => $type]);
                 break;
         }
 
@@ -348,6 +352,7 @@ class Statement extends PDOStatement
         return false;
     }
 
+    #[\ReturnTypeWillChange]
     public function setFetchMode($mode, $className = null, ...$params): bool
     {
         if (is_null($this->records)) {

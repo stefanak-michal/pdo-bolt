@@ -2,7 +2,7 @@
 
 namespace pdo_bolt\tests;
 
-use Bolt\packstream\Bytes;
+use Bolt\packstream\v1\Bytes;
 use Bolt\protocol\v1\structures\Date;
 use pdo_bolt\drivers\bolt\Statement as BoltStatement;
 
@@ -72,7 +72,7 @@ class ParamTypeTest extends \PHPUnit\Framework\TestCase
         }
         yield 'bytes' => [\pdo_bolt\PDO::BOLT_PARAM_BYTES, $bytes];
 
-        yield 'structure (date)' => [\pdo_bolt\PDO::BOLT_PARAM_STRUCTURE, new Date(floor(time() / 60 / 60 / 24))];
+        yield 'structure (date)' => [\pdo_bolt\PDO::BOLT_PARAM_STRUCTURE, new Date((int)floor(time() / 60 / 60 / 24))];
     }
 
     /**

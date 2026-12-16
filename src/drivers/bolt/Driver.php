@@ -5,8 +5,9 @@ namespace pdo_bolt\drivers\bolt;
 use Bolt\connection\IConnection;
 use Bolt\connection\Socket;
 use Bolt\connection\StreamSocket;
+use Bolt\enum\Message;
+use Bolt\enum\Signature;
 use Bolt\error\BoltException;
-use Bolt\helpers\Auth;
 use Bolt\protocol\AProtocol;
 use Bolt\protocol\Response;
 use pdo_bolt\drivers\IDriver;
@@ -19,23 +20,23 @@ use PDO;
  */
 class Driver implements IDriver
 {
-    public const ERR_AUTH = '01000';
-    public const ERR_AUTH_LOGIN = '01001';
-    public const ERR_AUTH_TYPE = '01002';
-    public const ERR_MESSAGE = '02000';
-    public const ERR_MESSAGE_FAILURE = '02001';
-    public const ERR_MESSAGE_IGNORED = '02002';
-    public const ERR_TRANSACTION = '03000';
-    public const ERR_TRANSACTION_NOT_SUPPORTED = '03001';
-    public const ERR_ATTRIBUTE = '04000';
-    public const ERR_ATTRIBUTE_NOT_SUPPORTED = '04001';
-    public const ERR_PARAMETER = '05000';
-    public const ERR_PARAMETER_TYPE_NOT_SUPPORTED = '05001';
-    public const ERR_PARAMETER_PLACEHOLDER_MISMATCH = '05002';
-    public const ERR_FETCH = '06000';
-    public const ERR_FETCH_COLUMN_NOT_DEFINED = '06001';
-    public const ERR_FETCH_OBJECT = '06002';
-    public const ERR_BOLT = '07000';
+    public const string ERR_AUTH = '01000';
+    public const string ERR_AUTH_LOGIN = '01001';
+    public const string ERR_AUTH_TYPE = '01002';
+    public const string ERR_MESSAGE = '02000';
+    public const string ERR_MESSAGE_FAILURE = '02001';
+    public const string ERR_MESSAGE_IGNORED = '02002';
+    public const string ERR_TRANSACTION = '03000';
+    public const string ERR_TRANSACTION_NOT_SUPPORTED = '03001';
+    public const string ERR_ATTRIBUTE = '04000';
+    public const string ERR_ATTRIBUTE_NOT_SUPPORTED = '04001';
+    public const string ERR_PARAMETER = '05000';
+    public const string ERR_PARAMETER_TYPE_NOT_SUPPORTED = '05001';
+    public const string ERR_PARAMETER_PLACEHOLDER_MISMATCH = '05002';
+    public const string ERR_FETCH = '06000';
+    public const string ERR_FETCH_COLUMN_NOT_DEFINED = '06001';
+    public const string ERR_FETCH_OBJECT = '06002';
+    public const string ERR_BOLT = '07000';
 
     public AProtocol $protocol;
     private IConnection $connection;
@@ -69,16 +70,17 @@ class Driver implements IDriver
             $options = [];
         }
 
-        if (array_key_exists('appname', $dsnArray)) {
-            Auth::$defaultUserAgent = $dsnArray['appname'];
-        }
+        $userAgent = $dsnArray['appname'] ?? null;
 
         if (empty($username)) {
-            $auth = Auth::none();
+            $auth = ['scheme' => 'none'];
         } elseif (!empty($password)) {
-            $auth = Auth::basic($username, $password);
-        } elseif (isset($options['auth']) && method_exists(Auth::class, $options['auth'])) {
-            $auth = Auth::{$options['auth']}($username);
+            $auth = ['scheme' => 'basic', 'principal' => $username, 'credentials' => $password];
+        } elseif (isset($options['auth']) && in_array($options['auth'], ['none', 'bearer', 'kerberos'], true)) {
+            $auth = match ($options['auth']) {
+                'none' => ['scheme' => 'none'],
+                'bearer', 'kerberos' => ['scheme' => $options['auth'], 'credentials' => $username],
+            };
         } else {
             $this->handleError(self::ERR_AUTH_TYPE, 'Authentication type not resolved by username, password and DSN auth.', errorMode: PDO::ERRMODE_EXCEPTION);
             return;
@@ -107,28 +109,37 @@ class Driver implements IDriver
             $this->protocol = $bolt->build();
 
             if (method_exists($this->protocol, 'logon')) {
-                $response = $this->protocol->hello();
-                if ($response->getSignature() === $response::SIGNATURE_FAILURE) {
-                    $this->handleError(self::ERR_AUTH_LOGIN, $response->getContent(), errorMode: PDO::ERRMODE_EXCEPTION);
+                $helloExtra = $userAgent !== null ? ['user_agent' => $userAgent] : [];
+                $helloResponse = $this->protocol->hello($helloExtra)->getResponse();
+                if ($helloResponse->signature === Signature::FAILURE) {
+                    $this->handleError(self::ERR_AUTH_LOGIN, $helloResponse->content, errorMode: PDO::ERRMODE_EXCEPTION);
                 }
-                unset($auth['user_agent']);
-                $response = $this->protocol->logon($auth);
+                $response = $this->protocol->logon($auth)->getResponse();
+                if ($response->signature === Signature::FAILURE) {
+                    $this->handleError(self::ERR_AUTH_LOGIN, $response->content, errorMode: PDO::ERRMODE_EXCEPTION);
+                }
+                $this->attributes[PDO::ATTR_SERVER_INFO] = $helloResponse->content['server'] ?? '';
             } elseif (method_exists($this->protocol, 'hello')) {
-                $response = $this->protocol->hello($auth);
+                $helloExtra = $auth;
+                if ($userAgent !== null) {
+                    $helloExtra['user_agent'] = $userAgent;
+                }
+                $response = $this->protocol->hello($helloExtra)->getResponse();
+                if ($response->signature === Signature::FAILURE) {
+                    $this->handleError(self::ERR_AUTH_LOGIN, $response->content, errorMode: PDO::ERRMODE_EXCEPTION);
+                }
+                $this->attributes[PDO::ATTR_SERVER_INFO] = $response->content['server'] ?? '';
             } elseif (method_exists($this->protocol, 'init')) {
-                $userAgent = $auth['user_agent'];
-                unset($auth['user_agent']);
-                $response = $this->protocol->init($userAgent, $auth);
+                $response = $this->protocol->init($userAgent ?? 'bolt-php', $auth)->getResponse();
+                if ($response->signature === Signature::FAILURE) {
+                    $this->handleError(self::ERR_AUTH_LOGIN, $response->content, errorMode: PDO::ERRMODE_EXCEPTION);
+                }
+                $this->attributes[PDO::ATTR_SERVER_INFO] = $response->content['server'] ?? '';
             } else {
                 $this->handleError(self::ERR_AUTH, ['message' => 'Low level bolt library is missing init/hello message.'], errorMode: PDO::ERRMODE_EXCEPTION);
                 return;
             }
 
-            if ($response->getSignature() === $response::SIGNATURE_FAILURE) {
-                $this->handleError(self::ERR_AUTH_LOGIN, $response->getContent(), errorMode: PDO::ERRMODE_EXCEPTION);
-            }
-
-            $this->attributes[PDO::ATTR_SERVER_INFO] = $response->getContent()['server'] ?? '';
             $this->attributes[PDO::ATTR_CLIENT_VERSION] = $this->protocol->getVersion();
 
             if (array_key_exists('dbname', $dsnArray)) {
@@ -171,7 +182,7 @@ class Driver implements IDriver
                 return false;
             }
             if ($this->checkResponse($response)) {
-                $this->bookmarks->add($response->getContent()['bookmark'] ?? '');
+                $this->bookmarks->add($response->content['bookmark'] ?? '');
                 $this->inTransaction = false;
                 return true;
             }
@@ -246,7 +257,7 @@ class Driver implements IDriver
             }
 
             if (method_exists($this->protocol, 'discard')) {
-                $this->protocol->discard(['qid' => $runResponse->getContent()['qid'] ?? -1]);
+                $this->protocol->discard(['qid' => $runResponse->content['qid'] ?? -1]);
             } elseif (method_exists($this->protocol, 'discardAll')) {
                 $this->protocol->discardAll();
             } else {
@@ -263,12 +274,12 @@ class Driver implements IDriver
         $output = false;
         /** @var Response $response */
         foreach ($iterator as $response) {
-            if ($this->checkResponse($response) && $response->getMessage() === $response::MESSAGE_DISCARD) {
-                $this->bookmarks->add($response->getContent()['bookmark'] ?? '');
-                $output = ($response->getContent()['stats']['nodes-created'] ?? 0)
-                    + ($response->getContent()['stats']['nodes-deleted'] ?? 0)
-                    + ($response->getContent()['stats']['relationships-created'] ?? 0)
-                    + ($response->getContent()['stats']['relationship-deleted'] ?? 0);
+            if ($this->checkResponse($response) && in_array($response->message, [Message::DISCARD, Message::DISCARD_ALL], true)) {
+                $this->bookmarks->add($response->content['bookmark'] ?? '');
+                $output = ($response->content['stats']['nodes-created'] ?? 0)
+                    + ($response->content['stats']['nodes-deleted'] ?? 0)
+                    + ($response->content['stats']['relationships-created'] ?? 0)
+                    + ($response->content['stats']['relationships-deleted'] ?? $response->content['stats']['relationship-deleted'] ?? 0);
             }
         }
         return $output;
@@ -337,13 +348,13 @@ class Driver implements IDriver
 
     public function checkResponse(Response $response): bool
     {
-        switch ($response->getSignature()) {
-            case $response::SIGNATURE_SUCCESS:
+        switch ($response->signature) {
+            case Signature::SUCCESS:
                 return true;
-            case $response::SIGNATURE_FAILURE:
-                $this->handleError(Driver::ERR_MESSAGE_FAILURE, $response->getContent());
+            case Signature::FAILURE:
+                $this->handleError(Driver::ERR_MESSAGE_FAILURE, $response->content);
                 return false;
-            case $response::SIGNATURE_IGNORED:
+            case Signature::IGNORED:
                 $this->handleError(Driver::ERR_MESSAGE_IGNORED, ['code' => 'IGNORED', 'message' => 'Request has not been carried out.']);
                 return false;
         }

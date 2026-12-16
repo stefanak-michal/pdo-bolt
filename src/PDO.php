@@ -18,6 +18,7 @@ class PDO extends \PDO
     public const BOLT_PARAM_DICTIONARY = 8002;
     public const BOLT_PARAM_STRUCTURE = 8003;
     public const BOLT_PARAM_BYTES = 8004;
+    public const BOLT_PARAM_UUID = 8005;
 
     private ?IDriver $driver;
 
@@ -32,7 +33,7 @@ class PDO extends \PDO
      * </pre>
      * @param array|null $options <pre>
      * Bolt driver supports these options:
-     * (string) <b>auth</b> - specify authentification method (see \Bolt\helpers\Auth).
+     * (string) <b>auth</b> - specify authentication method (none/basic/bearer/kerberos).
      *      If username is empty `none` is used.
      *      If username and password are set `basic` is used.
      *      For other methods username is used as token.

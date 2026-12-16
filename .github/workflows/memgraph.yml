@@ -7,13 +7,13 @@ on:
     branches: [ main ]
 
 jobs:
-  memgraph-tests-2204:
-    runs-on: ubuntu-22.04
+  memgraph-tests:
+    runs-on: ubuntu-latest
     name: "Running Integration tests for PHP ${{ matrix.php-version }} and Memgraph"
     strategy:
       fail-fast: false
       matrix:
-        php-version: ['8.0', '8.1', '8.2']
+        php-version: ['8.3', '8.4', '8.5']
 
     services:
       memgraph:
@@ -23,13 +23,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: mbstring, sockets, pdo
+          extensions: mbstring, sockets, pdo, curl
           coverage: xdebug
           ini-values: max_execution_time=0
 
@@ -38,5 +38,5 @@ jobs:
 
       - name: Test with phpunit
         env:
-          BOLT_VERSION: 4.1
+          BOLT_VERSION: 5.2
         run: vendor/bin/phpunit --configuration phpunit.xml --testsuite PDO

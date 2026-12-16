@@ -14,7 +14,7 @@ welcomed to use this one.
 
 ## Requirements
 
-- PHP ^8
+- PHP ^8.3
 - [Bolt library](https://packagist.org/packages/stefanak-michal/bolt)
 
 ## Installation
@@ -108,6 +108,7 @@ Automatically converts resource or string into instance of Bytes class.
 | PDO::BOLT_PARAM_DICTIONARY | Object or array which is not list.           |
 | PDO::BOLT_PARAM_STRUCTURE  | Class extending IStructure.                  |
 | PDO::BOLT_PARAM_BYTES      | instance of Bytes class.                     |
+| PDO::BOLT_PARAM_UUID       | instance of Uuid class (Bolt >= 6.1).        |
 
 _List of usable parameters depends on graph database you
 use ([Neo4j](https://neo4j.com/docs/cypher-manual/current/syntax/values/#structural-types), [Memgraph](https://memgraph.com/docs/memgraph/reference-guide/data-types))._
